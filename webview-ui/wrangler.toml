@@ -1,7 +1,7 @@
 name = "orbit-antigravity-multi-user-quota"
-compatibility_date = "2026-04-01"
+compatibility_date = "2026-11-30"
 pages_build_output_dir = "dist"
 
 [[kv_namespaces]]
 binding = "AGQ_KV"
-id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+id = "5a6bb6c563454ff8aa17a66c12c47502"
