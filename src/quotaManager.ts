@@ -1,8 +1,10 @@
 import * as vscode from 'vscode';
 import * as cp from 'child_process';
+import * as fs from 'fs';
 import * as http from 'http';
 import * as https from 'https';
 import * as os from 'os';
+import * as path from 'path';
 import {
     AccountQuota,
     CreditInfo,
@@ -521,8 +523,99 @@ export class QuotaManager {
         this.data.activeEmail = accountData.email;
     }
 
+    private isProcessAlive(pid: number): boolean {
+        if (!Number.isInteger(pid) || pid <= 0) return false;
+        try {
+            process.kill(pid, 0);
+            return true;
+        } catch (err: any) {
+            // EPERM means process exists but owned by another user; ESRCH means dead
+            return err?.code === 'EPERM';
+        }
+    }
+
+    /**
+     * Reads active Antigravity 2.0 (`agy --hub`) daemon descriptors from
+     * `~/.gemini/antigravity/daemon/hub_*.json`, filtering to live PIDs.
+     */
+    private async collectAgyHubTargets(
+        pidPortsMap: Record<number, number[]>
+    ): Promise<Array<{ csrfToken: string; ports: Array<{ port: number; protocol: 'https' | 'http' }> }>> {
+        const daemonDir = path.join(os.homedir(), '.gemini', 'antigravity', 'daemon');
+        let entries: string[];
+        try {
+            entries = await fs.promises.readdir(daemonDir);
+        } catch {
+            return [];
+        }
+
+        const targets: Array<{ csrfToken: string; ports: Array<{ port: number; protocol: 'https' | 'http' }> }> = [];
+        for (const name of entries) {
+            if (!/^hub_\d+\.json$/i.test(name)) continue;
+            try {
+                const raw = await fs.promises.readFile(path.join(daemonDir, name), 'utf8');
+                const parsed = JSON.parse(raw) as {
+                    pid?: unknown;
+                    httpsPort?: unknown;
+                    httpPort?: unknown;
+                    csrfToken?: unknown;
+                };
+                const pid = Number(parsed?.pid);
+                const csrfToken = typeof parsed?.csrfToken === 'string' ? parsed.csrfToken.trim() : '';
+                if (!csrfToken) continue;
+
+                const hasListeningPort = Array.isArray(pidPortsMap[pid]) && pidPortsMap[pid].length > 0;
+                if (!hasListeningPort && !this.isProcessAlive(pid)) {
+                    continue;
+                }
+
+                const candidatePorts: Array<{ port: number; protocol: 'https' | 'http' }> = [];
+                const httpsPort = Number(parsed?.httpsPort);
+                const httpPort = Number(parsed?.httpPort);
+                if (Number.isInteger(httpsPort) && httpsPort > 0 && httpsPort <= 65535) {
+                    candidatePorts.push({ port: httpsPort, protocol: 'https' });
+                }
+                if (Number.isInteger(httpPort) && httpPort > 0 && httpPort <= 65535) {
+                    candidatePorts.push({ port: httpPort, protocol: 'http' });
+                }
+
+                if (candidatePorts.length > 0) {
+                    targets.push({ csrfToken, ports: candidatePorts });
+                }
+            } catch {
+                // Ignore malformed or transient daemon files
+            }
+        }
+        return targets;
+    }
+
+    private async probeDaemonTargets(
+        targets: Array<{ csrfToken: string; ports: Array<{ port: number; protocol: 'https' | 'http' }> }>,
+        seenKeys: Set<string>
+    ): Promise<boolean> {
+        let anyUpdates = false;
+        for (const target of targets) {
+            for (const ep of target.ports) {
+                const key = `${ep.protocol}:${ep.port}:${target.csrfToken}`;
+                if (seenKeys.has(key)) continue;
+                seenKeys.add(key);
+
+                const resp = await this.fetchStatus(ep.port, target.csrfToken, ep.protocol);
+                if (resp) {
+                    const accountData = parseUserStatusPayload(resp);
+                    if (accountData) {
+                        this.applyParsedAccount(accountData);
+                        anyUpdates = true;
+                        break;
+                    }
+                }
+            }
+        }
+        return anyUpdates;
+    }
+
     // ========================
-    // Windows: netstat + PowerShell CIM (wmic fallback)
+    // Windows: Antigravity 2.0 hub_*.json + netstat/CIM legacy language_server
     // ========================
     private async findAndFetchWindows() {
         const netstatOut = await this.execFileSafe('netstat.exe', ['-ano']);
@@ -541,6 +634,10 @@ export class QuotaManager {
                 }
             }
         }
+
+        const seenKeys = new Set<string>();
+        const hubTargets = await this.collectAgyHubTargets(pidPortsMap);
+        let anyUpdates = await this.probeDaemonTargets(hubTargets, seenKeys);
 
         const processes: Array<{ pid: number; cmdLine: string }> = [];
 
@@ -582,29 +679,23 @@ export class QuotaManager {
             }
         }
 
-        if (processes.length === 0) return;
-
-        let anyUpdates = false;
         for (const proc of processes) {
             const csrfMatch = proc.cmdLine.match(/--csrf_token[=\s]+([a-zA-Z0-9\-_.]+)/);
             if (!csrfMatch) continue;
             const csrfToken = csrfMatch[1];
 
             const ports = pidPortsMap[proc.pid] || [];
-            for (const port of ports) {
-                let resp = await this.fetchStatus(port, csrfToken, 'https');
-                if (!resp) {
-                    resp = await this.fetchStatus(port, csrfToken, 'http');
-                }
-
-                if (resp) {
-                    const accountData = parseUserStatusPayload(resp);
-                    if (accountData) {
-                        this.applyParsedAccount(accountData);
-                        anyUpdates = true;
-                        break;
-                    }
-                }
+            const legacyTargets = [
+                {
+                    csrfToken,
+                    ports: ports.flatMap((port) => [
+                        { port, protocol: 'https' as const },
+                        { port, protocol: 'http' as const },
+                    ]),
+                },
+            ];
+            if (await this.probeDaemonTargets(legacyTargets, seenKeys)) {
+                anyUpdates = true;
             }
         }
 
@@ -614,17 +705,9 @@ export class QuotaManager {
     }
 
     // ========================
-    // macOS / Linux: ps + lsof
+    // macOS / Linux: Antigravity 2.0 hub_*.json + ps/lsof legacy language_server
     // ========================
     private async findAndFetchUnix() {
-        const psOut = await this.execFileSafe('ps', ['x', '-o', 'pid,command']);
-        if (!psOut) return;
-
-        const lsLines = psOut
-            .split('\n')
-            .filter((l) => l.includes('language_server') && l.includes('--csrf_token'));
-        if (lsLines.length === 0) return;
-
         const lsofOut = await this.execFileSafe('lsof', ['-nP', '-iTCP', '-sTCP:LISTEN']);
         const pidPortsMap: Record<number, number[]> = {};
         if (lsofOut) {
@@ -643,31 +726,37 @@ export class QuotaManager {
             }
         }
 
-        let anyUpdates = false;
+        const seenKeys = new Set<string>();
+        const hubTargets = await this.collectAgyHubTargets(pidPortsMap);
+        let anyUpdates = await this.probeDaemonTargets(hubTargets, seenKeys);
 
-        for (const l of lsLines) {
-            const pidMatch = l.trim().match(/^(\d+)/);
-            if (!pidMatch) continue;
-            const pid = parseInt(pidMatch[1], 10);
+        const psOut = await this.execFileSafe('ps', ['x', '-o', 'pid,command']);
+        if (psOut) {
+            const lsLines = psOut
+                .split('\n')
+                .filter((l) => l.includes('language_server') && l.includes('--csrf_token'));
 
-            const csrfMatch = l.match(/--csrf_token[=\s]+([a-zA-Z0-9\-_.]+)/);
-            if (!csrfMatch) continue;
-            const csrfToken = csrfMatch[1];
+            for (const l of lsLines) {
+                const pidMatch = l.trim().match(/^(\d+)/);
+                if (!pidMatch) continue;
+                const pid = parseInt(pidMatch[1], 10);
 
-            const ports = pidPortsMap[pid] || [];
-            for (const port of ports) {
-                let resp = await this.fetchStatus(port, csrfToken, 'https');
-                if (!resp) {
-                    resp = await this.fetchStatus(port, csrfToken, 'http');
-                }
+                const csrfMatch = l.match(/--csrf_token[=\s]+([a-zA-Z0-9\-_.]+)/);
+                if (!csrfMatch) continue;
+                const csrfToken = csrfMatch[1];
 
-                if (resp) {
-                    const accountData = parseUserStatusPayload(resp);
-                    if (accountData) {
-                        this.applyParsedAccount(accountData);
-                        anyUpdates = true;
-                        break;
-                    }
+                const ports = pidPortsMap[pid] || [];
+                const legacyTargets = [
+                    {
+                        csrfToken,
+                        ports: ports.flatMap((port) => [
+                            { port, protocol: 'https' as const },
+                            { port, protocol: 'http' as const },
+                        ]),
+                    },
+                ];
+                if (await this.probeDaemonTargets(legacyTargets, seenKeys)) {
+                    anyUpdates = true;
                 }
             }
         }

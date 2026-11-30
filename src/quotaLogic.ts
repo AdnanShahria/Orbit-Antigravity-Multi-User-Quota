@@ -181,8 +181,9 @@ export function parseUserStatusPayload(json: any, now: number = Date.now()): Acc
     const tier = userStatus.userTier?.name || planInfo.teamsTier || 'Unknown';
 
     let credits: CreditInfo | null = null;
-    if (planStatus.monthlyPromptCredits !== undefined && planStatus.availablePromptCredits !== undefined) {
-        const pTot = Number(planStatus.monthlyPromptCredits);
+    const rawPromptTot = planStatus.monthlyPromptCredits ?? planInfo.monthlyPromptCredits;
+    if (rawPromptTot !== undefined && planStatus.availablePromptCredits !== undefined) {
+        const pTot = Number(rawPromptTot);
         const pAvail = Number(planStatus.availablePromptCredits);
         const pUsed = Math.max(0, pTot - pAvail);
         const pPct = pTot > 0 ? Math.round((pUsed / pTot) * 100) : 0;
@@ -191,8 +192,9 @@ export function parseUserStatusPayload(json: any, now: number = Date.now()): Acc
         let fAvail = 0;
         let fUsed = 0;
         let fPct = 0;
-        if (planStatus.monthlyFlowCredits !== undefined && planStatus.availableFlowCredits !== undefined) {
-            fTot = Number(planStatus.monthlyFlowCredits);
+        const rawFlowTot = planStatus.monthlyFlowCredits ?? planInfo.monthlyFlowCredits;
+        if (rawFlowTot !== undefined && planStatus.availableFlowCredits !== undefined) {
+            fTot = Number(rawFlowTot);
             fAvail = Number(planStatus.availableFlowCredits);
             fUsed = Math.max(0, fTot - fAvail);
             fPct = fTot > 0 ? Math.round((fUsed / fTot) * 100) : 0;
@@ -216,7 +218,14 @@ export function parseUserStatusPayload(json: any, now: number = Date.now()): Acc
     for (const config of clientConfigs) {
         if (!config?.quotaInfo) continue;
 
+        const hasFraction = config.quotaInfo.remainingFraction !== undefined && config.quotaInfo.remainingFraction !== null;
         const rawResetTime = config.quotaInfo.resetTime;
+        // Skip internal model aliases with empty quotaInfo: {} (no remainingFraction and no resetTime),
+        // while keeping proto3-omitted remainingFraction=0 when resetTime is present.
+        if (!hasFraction && !rawResetTime) {
+            continue;
+        }
+
         const resetDate = rawResetTime ? new Date(rawResetTime) : null;
         const resetTs = resetDate && !Number.isNaN(resetDate.getTime()) ? resetDate.getTime() : 0;
 

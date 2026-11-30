@@ -129,6 +129,66 @@ test('parseUserStatusPayload extracts account, credits, and dual-tier models', (
     assert.equal(parsed.models[1].windowTier, 'weekly');
 });
 
+test('parseUserStatusPayload handles Antigravity 2.0 planInfo credits, empty quotaInfo, and proto3 zero fraction', () => {
+    const resetIso = new Date(NOW + 90 * 60_000).toISOString();
+    const parsed = parseUserStatusPayload(
+        {
+            userStatus: {
+                email: 'agy2@example.com',
+                userTier: { name: 'Google AI Pro' },
+                planStatus: {
+                    planInfo: {
+                        monthlyPromptCredits: 50000,
+                        monthlyFlowCredits: 150000,
+                        teamsTier: 'TEAMS_TIER_PRO',
+                    },
+                    availablePromptCredits: 40000,
+                    availableFlowCredits: 120000,
+                },
+                cascadeModelConfigData: {
+                    clientModelConfigs: [
+                        {
+                            label: 'Gemini 4 Hydrogen (High)',
+                            quotaInfo: {
+                                remainingFraction: 0.82,
+                                resetTime: resetIso,
+                            },
+                        },
+                        {
+                            label: 'Gemini 4 Carbon',
+                            quotaInfo: {}, // empty internal alias -> skip
+                        },
+                        {
+                            label: 'Claude Opus 4.6',
+                            quotaInfo: {
+                                // proto3 omits remainingFraction when 0, but includes resetTime
+                                resetTime: resetIso,
+                            },
+                        },
+                    ],
+                },
+            },
+        },
+        NOW
+    );
+
+    assert.ok(parsed);
+    assert.equal(parsed.tier, 'Google AI Pro');
+    assert.deepEqual(parsed.credits, {
+        promptUsed: 10000,
+        promptTotal: 50000,
+        promptPercent: 20,
+        flowUsed: 30000,
+        flowTotal: 150000,
+        flowPercent: 20,
+    });
+    assert.equal(parsed.models.length, 2);
+    assert.equal(parsed.models[0].name, 'Gemini 4 Hydrogen (High)');
+    assert.equal(parsed.models[0].percentage, 82);
+    assert.equal(parsed.models[1].name, 'Claude Opus 4.6');
+    assert.equal(parsed.models[1].percentage, 0);
+});
+
 test('applyHistoryAndResetEvents records ResetEvent before wiping 24h history and caps at 200', () => {
     const oldResetTs = NOW - 5_000;
     const newResetTs = NOW + 5 * 60 * 60 * 1000;

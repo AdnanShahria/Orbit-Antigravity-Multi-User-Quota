@@ -11,6 +11,7 @@ import {
   formatResetClockTime,
   getChipColor,
   getMeterTone,
+  isHostedBrowser,
   makeModelKey,
 } from '../lib/vscode';
 import type { AccountQuota } from '../types';
@@ -56,6 +57,7 @@ export function AccountDetailView({
     );
   }
 
+  const hostedBrowser = isHostedBrowser();
   const isActive = current.email === activeEmail;
   const avgPct =
     current.models.length > 0
@@ -179,13 +181,15 @@ export function AccountDetailView({
                   <Chip variant="bold" color={getChipColor(model.percentage)} className="tabular-nums">
                     {model.percentage}%
                   </Chip>
-                  <IconButton
-                    size="small"
-                    icon={isPinned ? RiStarFill : RiStarLine}
-                    aria-label={isPinned ? `Unpin ${model.name}` : `Pin ${model.name} to status bar`}
-                    onClick={() => onTogglePin(modelKey)}
-                    className={isPinned ? 'text-chart-8-active' : undefined}
-                  />
+                  {!hostedBrowser && (
+                    <IconButton
+                      size="small"
+                      icon={isPinned ? RiStarFill : RiStarLine}
+                      aria-label={isPinned ? `Unpin ${model.name}` : `Pin ${model.name} to status bar`}
+                      onClick={() => onTogglePin(modelKey)}
+                      className={isPinned ? 'text-chart-8-active' : undefined}
+                    />
+                  )}
                 </div>
               </div>
 
