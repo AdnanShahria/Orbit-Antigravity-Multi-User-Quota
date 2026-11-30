@@ -5,35 +5,39 @@ import { DashboardPanel } from './dashboard';
 import { SidebarProvider } from './sidebar';
 
 export function activate(context: vscode.ExtensionContext) {
-    console.log('🚀 Antigravity Native Quota is now active!');
+    console.log('Antigravity Multi-ID Quota is now active.');
 
-    // Initialize quota manager
     const quotaManager = new QuotaManager(context);
-    quotaManager.startTracking();
+    void quotaManager.startTracking();
 
-    // Initialize status bar
     const statusBarController = new StatusBarController(context, quotaManager);
 
-    // Initialize sidebar
     const sidebarProvider = new SidebarProvider(context.extensionUri, quotaManager, context);
     sidebarProvider.onPinsChanged = (pins) => {
         statusBarController.updatePins(pins);
+        void DashboardPanel.currentPanel?.postState();
     };
+    DashboardPanel.onPinsChanged = (pins) => {
+        statusBarController.updatePins(pins);
+        void sidebarProvider.postState();
+    };
+
     context.subscriptions.push(
-        vscode.window.registerWebviewViewProvider(SidebarProvider.viewType, sidebarProvider)
+        vscode.window.registerWebviewViewProvider(SidebarProvider.viewType, sidebarProvider, {
+            webviewOptions: { retainContextWhenHidden: true },
+        })
     );
 
-    // Register commands
     context.subscriptions.push(
         vscode.commands.registerCommand('agq.showDashboard', () => {
-            DashboardPanel.createOrShow(context.extensionUri, quotaManager);
+            DashboardPanel.createOrShow(context.extensionUri, quotaManager, context);
         }),
         vscode.commands.registerCommand('agq.openDashboard', () => {
-            DashboardPanel.createOrShow(context.extensionUri, quotaManager);
+            DashboardPanel.createOrShow(context.extensionUri, quotaManager, context);
         }),
         vscode.commands.registerCommand('agq.refresh', () => {
             quotaManager.forceScan();
-            vscode.window.showInformationMessage('Refreshing Native Quotas from IDE logs...');
+            vscode.window.showInformationMessage('Refreshing Native Quotas from IDE Language Server...');
         })
     );
 

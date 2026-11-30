@@ -1,6 +1,8 @@
 .vscode/**
 .vscode-test/**
+.spec/**
 src/**
+webview-ui/**
 .gitignore
 **/tsconfig.json
 **/.eslintrc.json

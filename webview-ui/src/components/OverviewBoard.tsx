@@ -1,0 +1,336 @@
+import { useMemo, useState } from 'react';
+import { RiArrowRightLine } from '@remixicon/react';
+import { Chip } from '@/components/base/badges/chip';
+import { StatusDot } from '@/components/base/badges/status-dot';
+import { Button } from '@/components/base/buttons/button';
+import { Meter } from '@/components/base/meter/meter';
+import { SearchField } from '@/components/base/search-field/search-field';
+import { SegmentedControl, SegmentedControlItem } from '@/components/base/segmented-control/segmented-control';
+import { Select, SelectItem } from '@/components/base/select/select';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableColumn,
+  TableHeader,
+  TableRow,
+} from '@/components/base/table/table';
+import {
+  formatCountdown,
+  formatRelativeAge,
+  formatResetClockTime,
+  getChipColor,
+  getMeterTone,
+} from '../lib/vscode';
+import type { AccountQuota, NativeModelQuota } from '../types';
+
+interface OverviewBoardProps {
+  accounts: AccountQuota[];
+  activeEmail: string | null;
+  now: number;
+  warningThreshold: number;
+  onSelectAccount: (email: string) => void;
+}
+
+type FilterMode = 'all' | 'ready' | 'radar60' | 'low' | 'weekly';
+type SortMode = 'active' | 'lowest' | 'soonest';
+
+interface AccountSummaryRow {
+  account: AccountQuota;
+  isActive: boolean;
+  lowestModel: NativeModelQuota | null;
+  lowestPct: number;
+  avgPct: number;
+  soonestModel: NativeModelQuota | null;
+  hasRadar60m: boolean;
+  hasWeeklyCooldown: boolean;
+}
+
+function summarizeAccount(acc: AccountQuota, activeEmail: string | null, now: number): AccountSummaryRow {
+  const models = acc.models || [];
+  let lowestModel: NativeModelQuota | null = null;
+  let lowestPct = 100;
+  let totalPct = 0;
+  let soonestModel: NativeModelQuota | null = null;
+  let soonestTs = Infinity;
+  let hasRadar60m = false;
+  let hasWeeklyCooldown = false;
+
+  for (const m of models) {
+    totalPct += m.percentage;
+    if (m.percentage <= lowestPct) {
+      lowestPct = m.percentage;
+      lowestModel = m;
+    }
+    if (m.windowTier === 'weekly' && m.resetTimestamp > now) {
+      hasWeeklyCooldown = true;
+    }
+    if (m.resetTimestamp > now) {
+      if (m.resetTimestamp - now <= 60 * 60 * 1000) {
+        hasRadar60m = true;
+      }
+      if (m.resetTimestamp < soonestTs) {
+        soonestTs = m.resetTimestamp;
+        soonestModel = m;
+      }
+    }
+  }
+
+  return {
+    account: acc,
+    isActive: acc.email === activeEmail,
+    lowestModel,
+    lowestPct: models.length > 0 ? lowestPct : 0,
+    avgPct: models.length > 0 ? Math.round(totalPct / models.length) : 0,
+    soonestModel,
+    hasRadar60m,
+    hasWeeklyCooldown,
+  };
+}
+
+export function OverviewBoard({
+  accounts,
+  activeEmail,
+  now,
+  warningThreshold,
+  onSelectAccount,
+}: OverviewBoardProps) {
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<FilterMode>('all');
+  const [sortBy, setSortBy] = useState<SortMode>('active');
+
+  const rows = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const summarized = accounts.map((acc) => summarizeAccount(acc, activeEmail, now));
+
+    const filtered = summarized.filter((row) => {
+      if (q) {
+        const matchEmail = row.account.email.toLowerCase().includes(q);
+        const matchTier = row.account.tier.toLowerCase().includes(q);
+        const matchModel = row.account.models.some((m) => m.name.toLowerCase().includes(q));
+        if (!matchEmail && !matchTier && !matchModel) return false;
+      }
+
+      switch (filter) {
+        case 'ready':
+          return row.lowestPct >= 50 && !row.hasWeeklyCooldown;
+        case 'radar60':
+          return row.hasRadar60m;
+        case 'low':
+          return row.lowestPct < warningThreshold;
+        case 'weekly':
+          return row.hasWeeklyCooldown;
+        default:
+          return true;
+      }
+    });
+
+    filtered.sort((a, b) => {
+      if (sortBy === 'active') {
+        if (a.isActive !== b.isActive) return a.isActive ? -1 : 1;
+        return b.lowestPct - a.lowestPct;
+      }
+      if (sortBy === 'lowest') {
+        return a.lowestPct - b.lowestPct;
+      }
+      const aTs = a.soonestModel?.resetTimestamp ?? Infinity;
+      const bTs = b.soonestModel?.resetTimestamp ?? Infinity;
+      return aTs - bTs;
+    });
+
+    return filtered;
+  }, [accounts, activeEmail, now, query, filter, sortBy, warningThreshold]);
+
+  return (
+    <section
+      aria-label="All accounts overview"
+      className="flex flex-col gap-3 rounded-2xl border border-separator-border bg-background-primary-default p-4 shadow-card"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-col gap-0.5">
+          <h2 className="text-headline-medium text-text-primary">
+            All accounts ({accounts.length})
+          </h2>
+          <p className="text-caption-1-medium text-text-secondary">
+            Single-screen status across cached IDs. Select a row to view per-model gauges and 24h trends.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <SearchField
+            aria-label="Filter accounts"
+            placeholder="Search email, tier, model"
+            size="small"
+            shape="rounded"
+            value={query}
+            onChange={setQuery}
+            className="w-56"
+          />
+
+          <Select
+            aria-label="Filter accounts by status"
+            size="sm"
+            selectedKey={filter}
+            onSelectionChange={(key) => {
+              if (key) setFilter(String(key) as FilterMode);
+            }}
+            className="w-40"
+          >
+            <SelectItem id="all">All statuses</SelectItem>
+            <SelectItem id="ready">Ready (&gt;=50%)</SelectItem>
+            <SelectItem id="radar60">Resetting &lt;=60m</SelectItem>
+            <SelectItem id="low">Low (&lt;{warningThreshold}%)</SelectItem>
+            <SelectItem id="weekly">Weekly cooldown</SelectItem>
+          </Select>
+
+          <SegmentedControl
+            aria-label="Sort accounts"
+            selectedKeys={new Set([sortBy])}
+            onSelectionChange={(keys) => {
+              const first = Array.from(keys)[0];
+              if (first) setSortBy(String(first) as SortMode);
+            }}
+          >
+            <SegmentedControlItem id="active">Active first</SegmentedControlItem>
+            <SegmentedControlItem id="lowest">Lowest</SegmentedControlItem>
+            <SegmentedControlItem id="soonest">Soonest reset</SegmentedControlItem>
+          </SegmentedControl>
+        </div>
+      </div>
+
+      {rows.length === 0 ? (
+        <div className="flex flex-col items-center justify-center rounded-xl border border-separator-border bg-background-secondary-default py-10 text-center">
+          <p className="text-body-medium text-text-primary">No matching accounts</p>
+          <p className="mt-1 text-caption-1-medium text-text-secondary">
+            {accounts.length === 0
+              ? 'Open an Antigravity session so the local Language Server can report your first account.'
+              : 'Try clearing the search query or status filter.'}
+          </p>
+        </div>
+      ) : (
+        <Table aria-label="Antigravity accounts matrix" size="sm">
+          <TableHeader>
+            <TableColumn isRowHeader>Account</TableColumn>
+            <TableColumn>Lowest quota</TableColumn>
+            <TableColumn>Avg</TableColumn>
+            <TableColumn>Window</TableColumn>
+            <TableColumn>Next reset</TableColumn>
+            <TableColumn>Last synced</TableColumn>
+            <TableColumn>Details</TableColumn>
+          </TableHeader>
+          <TableBody>
+            {rows.map((row) => {
+              const { account, isActive, lowestModel, lowestPct, avgPct, soonestModel, hasRadar60m, hasWeeklyCooldown } =
+                row;
+              const resetMs = soonestModel ? soonestModel.resetTimestamp - now : 0;
+              const resetCountdown = soonestModel
+                ? resetMs <= 0
+                  ? 'Available'
+                  : formatCountdown(resetMs)
+                : 'Available';
+              const resetClock = soonestModel ? formatResetClockTime(soonestModel.resetTimestamp, now) : '—';
+              const isStale = now - account.lastUpdated > 10 * 60 * 1000;
+
+              return (
+                <TableRow
+                  key={account.email}
+                  id={account.email}
+                  className="cursor-pointer hover:bg-background-secondary-hover"
+                  onAction={() => onSelectAccount(account.email)}
+                >
+                  <TableCell>
+                    <div className="flex min-w-[200px] items-center gap-2">
+                      <StatusDot color={isActive ? 'green' : hasRadar60m ? 'yellow' : 'indigo'} />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate text-body-medium text-text-primary">{account.email}</span>
+                          {isActive && (
+                            <Chip variant="caption" color="lime">
+                              Live
+                            </Chip>
+                          )}
+                        </div>
+                        <span className="block truncate text-caption-1-medium text-text-tertiary">
+                          {account.tier || 'Unknown'} · {account.models.length} models
+                        </span>
+                      </div>
+                    </div>
+                  </TableCell>
+
+                  <TableCell>
+                    <div className="w-40">
+                      <Meter
+                        aria-label={`${account.email} lowest model`}
+                        value={lowestPct}
+                        valueLabel={`${lowestPct}%`}
+                        tone={getMeterTone(lowestPct)}
+                        size="sm"
+                      />
+                      {lowestModel && (
+                        <span className="mt-0.5 block truncate text-caption-1-medium text-text-tertiary">
+                          {lowestModel.name}
+                        </span>
+                      )}
+                    </div>
+                  </TableCell>
+
+                  <TableCell>
+                    <Chip variant="bold" color={getChipColor(avgPct)} className="tabular-nums">
+                      {avgPct}%
+                    </Chip>
+                  </TableCell>
+
+                  <TableCell>
+                    <div className="flex flex-wrap items-center gap-1">
+                      <Chip variant="caption" color={hasWeeklyCooldown ? 'purple' : 'soft'}>
+                        {hasWeeklyCooldown ? 'Weekly limit' : '5h rolling'}
+                      </Chip>
+                      {hasRadar60m && (
+                        <Chip variant="caption" color="cyan">
+                          &lt;=60m
+                        </Chip>
+                      )}
+                    </div>
+                  </TableCell>
+
+                  <TableCell>
+                    <div className="flex flex-col tabular-nums">
+                      <span className="text-body-medium text-text-primary">{resetCountdown}</span>
+                      <span className="text-caption-1-medium text-text-tertiary">
+                        {soonestModel ? `at ${resetClock}` : 'All ready'}
+                      </span>
+                    </div>
+                  </TableCell>
+
+                  <TableCell>
+                    <span
+                      className={
+                        isStale
+                          ? 'text-caption-1-medium text-status-yellow-text tabular-nums'
+                          : 'text-caption-1-medium text-text-secondary tabular-nums'
+                      }
+                      title={account.lastUpdated ? new Date(account.lastUpdated).toLocaleString() : 'Never'}
+                    >
+                      {formatRelativeAge(account.lastUpdated, now)}
+                    </span>
+                  </TableCell>
+
+                  <TableCell>
+                    <Button
+                      variant="secondary"
+                      size="xs"
+                      trailingIcon={RiArrowRightLine}
+                      onClick={() => onSelectAccount(account.email)}
+                    >
+                      Open
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      )}
+    </section>
+  );
+}

@@ -115,12 +115,25 @@ Switch between three visual styles via the theme switcher in the dashboard:
 
 ### Build from Source
 ```bash
-git clone https://github.com/ManaphatDev/Antigravity-Multi-ID-Quota.git
-cd Antigravity-Multi-ID-Quota
+git clone https://github.com/AdnanShahria/Orbit-Antigravity-Multi-User-Quota.git
+cd Orbit-Antigravity-Multi-User-Quota
 npm install
+npm --prefix webview-ui install
+npm run vscode:prepublish
 npm run package
 ```
 Then install the generated `.vsix` file.
+
+### Cloudflare Pages Hosting (Optional)
+Host the React + BoardUI dashboard on your own Cloudflare Pages project while keeping your local extension as the only quota collector:
+
+1. In Cloudflare Pages, connect `AdnanShahria/Orbit-Antigravity-Multi-User-Quota` with:
+   - **Root directory:** `webview-ui`
+   - **Build command:** `npm install && npm run build:pages`
+   - **Build output directory:** `dist`
+2. Create a Cloudflare KV namespace and bind it as **`AGQ_KV`** in your Pages project settings (Functions → KV namespace bindings), and set **`SYNC_SECRET`** (min 16 chars) in Environment Variables.
+3. Put **Cloudflare Access** (Zero Trust) in front of your `*.pages.dev` URL so only you can view your cached account telemetry.
+4. In the extension Dashboard → **Bots & Sync**, enable **Cloudflare Pages Sync**, enter `https://<your-project>.pages.dev/api/sync` and your `SYNC_SECRET` (stored in `vscode.SecretStorage`), and click **Test Sync**.
 
 ---
 
