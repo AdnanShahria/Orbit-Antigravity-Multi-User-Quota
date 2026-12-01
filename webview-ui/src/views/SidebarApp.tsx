@@ -203,6 +203,27 @@ export function SidebarApp() {
                   </Chip>
                 </div>
 
+                {(acc.quotaGroups || []).length > 0 && (
+                  <div className="flex flex-col gap-1 rounded-lg border border-separator-border bg-background-secondary-default px-2.5 py-2">
+                    {(acc.quotaGroups || []).flatMap((g) =>
+                      g.buckets.map((b) => {
+                        const rem = b.resetTimestamp - now;
+                        const cd = b.resetTimestamp <= 0 || rem <= 0 ? 'Ready' : formatCountdown(rem);
+                        return (
+                          <div key={`${g.displayName}-${b.bucketId}`} className="flex items-center justify-between gap-2 text-caption-1-medium tabular-nums">
+                            <span className="text-text-secondary">
+                              {b.window === 'weekly' ? 'Weekly' : '5h'}
+                            </span>
+                            <span className="text-text-primary">
+                              {b.percentage}% · {cd}
+                            </span>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
+
                 {pinnedList.length > 0 && (
                   <div className="flex flex-col">
                     <span className="text-caption-1-semibold text-text-tertiary">Pinned</span>

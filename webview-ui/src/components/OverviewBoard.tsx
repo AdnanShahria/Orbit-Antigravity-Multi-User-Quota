@@ -47,6 +47,8 @@ interface AccountSummaryRow {
   soonest5hModel: NativeModelQuota | null;
   soonestWeeklyModel: NativeModelQuota | null;
   weeklyLowestPct: number | null;
+  weeklyGroupResetTs: number;
+  weeklyGroupLabel: string | null;
   soonestModel: NativeModelQuota | null;
   hasRadar60m: boolean;
   hasWeeklyCooldown: boolean;
@@ -62,10 +64,27 @@ function summarizeAccount(acc: AccountQuota, activeEmail: string | null, now: nu
   let soonestWeeklyModel: NativeModelQuota | null = null;
   let soonestWeeklyTs = Infinity;
   let weeklyLowestPct: number | null = null;
+  let weeklyGroupResetTs = 0;
+  let weeklyGroupLabel: string | null = null;
   let soonestModel: NativeModelQuota | null = null;
   let soonestTs = Infinity;
   let hasRadar60m = false;
   let hasWeeklyCooldown = false;
+
+  for (const group of acc.quotaGroups || []) {
+    for (const bucket of group.buckets || []) {
+      if (bucket.window === 'weekly') {
+        if (weeklyLowestPct === null || bucket.percentage < weeklyLowestPct) {
+          weeklyLowestPct = bucket.percentage;
+          weeklyGroupResetTs = bucket.resetTimestamp;
+          weeklyGroupLabel = group.displayName;
+        }
+        if (bucket.percentage <= 0 && bucket.resetTimestamp > now) {
+          hasWeeklyCooldown = true;
+        }
+      }
+    }
+  }
 
   for (const m of models) {
     totalPct += m.percentage;
@@ -107,6 +126,8 @@ function summarizeAccount(acc: AccountQuota, activeEmail: string | null, now: nu
     soonest5hModel,
     soonestWeeklyModel,
     weeklyLowestPct,
+    weeklyGroupResetTs,
+    weeklyGroupLabel,
     soonestModel,
     hasRadar60m,
     hasWeeklyCooldown,
@@ -302,6 +323,8 @@ export function OverviewBoard({
                 soonest5hModel,
                 soonestWeeklyModel,
                 weeklyLowestPct,
+                weeklyGroupResetTs,
+                weeklyGroupLabel,
                 hasRadar60m,
               } = row;
               const reset5hMs = soonest5hModel ? soonest5hModel.resetTimestamp - now : 0;
@@ -312,15 +335,17 @@ export function OverviewBoard({
                 : 'Ready';
               const reset5hClock = soonest5hModel ? formatResetClockTime(soonest5hModel.resetTimestamp, now) : '—';
 
-              const weeklyMs = soonestWeeklyModel ? soonestWeeklyModel.resetTimestamp - now : 0;
-              const weeklyCountdown = soonestWeeklyModel
+              const effectiveWeeklyTs = soonestWeeklyModel?.resetTimestamp || weeklyGroupResetTs;
+              const weeklyMs = effectiveWeeklyTs > 0 ? effectiveWeeklyTs - now : 0;
+              const weeklyCountdown = effectiveWeeklyTs > 0
                 ? weeklyMs <= 0
-                  ? 'Clear'
+                  ? 'Ready'
                   : formatCountdown(weeklyMs)
                 : 'Clear';
-              const weeklyClock = soonestWeeklyModel
-                ? formatResetClockTime(soonestWeeklyModel.resetTimestamp, now)
-                : 'No lock';
+              const weeklyClock =
+                effectiveWeeklyTs > 0
+                  ? `at ${formatResetClockTime(effectiveWeeklyTs, now)}${weeklyGroupLabel ? ` · ${weeklyGroupLabel}` : ''}`
+                  : 'No lock';
               const isStale = now - account.lastUpdated > 10 * 60 * 1000;
 
               return (
@@ -390,7 +415,19 @@ export function OverviewBoard({
 
                   <TableCell>
                     <div className="flex flex-col tabular-nums">
-                      <Chip variant="caption" color={weeklyLowestPct !== null ? 'purple' : 'soft'} className="w-fit">
+                      <Chip
+                        variant="caption"
+                        color={
+                          weeklyLowestPct !== null
+                            ? weeklyLowestPct <= 0
+                              ? 'rose'
+                              : weeklyLowestPct < 50
+                                ? 'yellow'
+                                : 'purple'
+                            : 'soft'
+                        }
+                        className="w-fit"
+                      >
                         {weeklyLowestPct !== null
                           ? `${weeklyLowestPct}% left · ${weeklyCountdown}`
                           : 'Clear'}

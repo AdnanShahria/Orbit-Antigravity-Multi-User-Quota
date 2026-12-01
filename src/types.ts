@@ -24,12 +24,31 @@ export interface CreditInfo {
     flowPercent: number;
 }
 
+export interface QuotaBucketSummary {
+    bucketId: string;
+    displayName: string;
+    description?: string;
+    window: WindowTier;
+    percentage: number;
+    remainingFraction: number;
+    resetTimestamp: number;
+    resetIn: string;
+}
+
+export interface QuotaGroupSummary {
+    displayName: string;
+    description?: string;
+    buckets: QuotaBucketSummary[];
+}
+
 export interface AccountQuota {
     email: string;
     tier: string;
     lastUpdated: number;
     models: NativeModelQuota[];
     credits: CreditInfo | null;
+    quotaGroups?: QuotaGroupSummary[];
+    quotaSummaryDescription?: string;
 }
 
 export interface ResetEvent {

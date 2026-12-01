@@ -3,6 +3,8 @@ export type {
   WindowTier,
   NativeModelQuota,
   CreditInfo,
+  QuotaBucketSummary,
+  QuotaGroupSummary,
   AccountQuota,
   ResetEvent,
   RadarItem,

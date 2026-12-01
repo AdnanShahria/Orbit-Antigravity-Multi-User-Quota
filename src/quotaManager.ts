@@ -25,6 +25,7 @@ import {
     evaluateTransitionLevel,
     formatCountdown,
     formatResetClockTime,
+    parseQuotaSummaryPayload,
     parseUserStatusPayload,
 } from './quotaLogic';
 import { NotificationDispatcher } from './notificationBridge';
@@ -450,16 +451,24 @@ export class QuotaManager {
     // ========================
     // API Fetch
     // ========================
-    private fetchStatus(port: number, csrfToken: string, protocol: 'https' | 'http'): Promise<any> {
+    private fetchRpc(
+        port: number,
+        csrfToken: string,
+        protocol: 'https' | 'http',
+        methodName: 'GetUserStatus' | 'RetrieveUserQuotaSummary'
+    ): Promise<any> {
         return new Promise((resolve) => {
-            const payload = JSON.stringify({
-                metadata: { ideName: 'antigravity', extensionName: 'antigravity', locale: 'en' },
-            });
+            const payload =
+                methodName === 'GetUserStatus'
+                    ? JSON.stringify({
+                          metadata: { ideName: 'antigravity', extensionName: 'antigravity', locale: 'en' },
+                      })
+                    : '{}';
             const client = protocol === 'https' ? https : http;
             const options = {
                 hostname: '127.0.0.1',
                 port,
-                path: '/exa.language_server_pb.LanguageServerService/GetUserStatus',
+                path: `/exa.language_server_pb.LanguageServerService/${methodName}`,
                 method: 'POST',
                 headers: {
                     'Connect-Protocol-Version': '1',
@@ -512,7 +521,8 @@ export class QuotaManager {
     }
 
     private applyParsedAccount(accountData: AccountQuota) {
-        const existingModels = this.data.accounts[accountData.email]?.models;
+        const existingAccount = this.data.accounts[accountData.email];
+        const existingModels = existingAccount?.models;
         const result = applyHistoryAndResetEvents(
             existingModels,
             accountData.models,
@@ -520,6 +530,10 @@ export class QuotaManager {
             this.data.resetHistory
         );
         accountData.models = result.models;
+        if (!accountData.quotaGroups && existingAccount?.quotaGroups) {
+            accountData.quotaGroups = existingAccount.quotaGroups;
+            accountData.quotaSummaryDescription = existingAccount.quotaSummaryDescription;
+        }
         this.data.resetHistory = result.resetHistory;
         this.data.accounts[accountData.email] = accountData;
         this.data.activeEmail = accountData.email;
@@ -602,10 +616,21 @@ export class QuotaManager {
                 if (seenKeys.has(key)) continue;
                 seenKeys.add(key);
 
-                const resp = await this.fetchStatus(ep.port, target.csrfToken, ep.protocol);
+                const resp = await this.fetchRpc(ep.port, target.csrfToken, ep.protocol, 'GetUserStatus');
                 if (resp) {
                     const accountData = parseUserStatusPayload(resp);
                     if (accountData) {
+                        const summaryResp = await this.fetchRpc(
+                            ep.port,
+                            target.csrfToken,
+                            ep.protocol,
+                            'RetrieveUserQuotaSummary'
+                        );
+                        const summary = summaryResp ? parseQuotaSummaryPayload(summaryResp) : null;
+                        if (summary) {
+                            accountData.quotaGroups = summary.groups;
+                            accountData.quotaSummaryDescription = summary.description;
+                        }
                         this.applyParsedAccount(accountData);
                         anyUpdates = true;
                         break;

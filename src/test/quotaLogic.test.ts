@@ -12,6 +12,7 @@ import {
     formatCountdown,
     formatResetClockTime,
     isPublicIp,
+    parseQuotaSummaryPayload,
     parseUserStatusPayload,
     validateBridgeUrl,
 } from '../quotaLogic';
@@ -187,6 +188,56 @@ test('parseUserStatusPayload handles Antigravity 2.0 planInfo credits, empty quo
     assert.equal(parsed.models[0].percentage, 82);
     assert.equal(parsed.models[1].name, 'Claude Opus 4.6');
     assert.equal(parsed.models[1].percentage, 0);
+});
+
+test('parseQuotaSummaryPayload extracts simultaneous weekly and 5h buckets', () => {
+    const weeklyReset = new Date(NOW + (6 * 24 + 23) * 3600_000).toISOString();
+    const fiveHReset = new Date(NOW + (4 * 60 + 43) * 60_000).toISOString();
+    const parsed = parseQuotaSummaryPayload(
+        {
+            response: {
+                description: 'Shared pool summary',
+                groups: [
+                    {
+                        displayName: 'Gemini Models',
+                        description: 'Models within this group: Gemini 4 Hydrogen',
+                        buckets: [
+                            {
+                                bucketId: 'gemini-weekly',
+                                displayName: 'Weekly Limit Remaining',
+                                window: 'weekly',
+                                remainingFraction: 0.92711407,
+                                resetTime: weeklyReset,
+                            },
+                            {
+                                bucketId: 'gemini-5h',
+                                displayName: 'Five Hour Limit Remaining',
+                                window: '5h',
+                                remainingFraction: 0.72146827,
+                                resetTime: fiveHReset,
+                            },
+                        ],
+                    },
+                ],
+            },
+        },
+        NOW
+    );
+
+    assert.ok(parsed);
+    assert.equal(parsed.description, 'Shared pool summary');
+    assert.equal(parsed.groups.length, 1);
+    assert.equal(parsed.groups[0].displayName, 'Gemini Models');
+    assert.equal(parsed.groups[0].buckets.length, 2);
+
+    const [weekly, fiveH] = parsed.groups[0].buckets;
+    assert.equal(weekly.window, 'weekly');
+    assert.equal(weekly.percentage, 93);
+    assert.equal(weekly.resetIn, '6d 23h');
+
+    assert.equal(fiveH.window, '5h');
+    assert.equal(fiveH.percentage, 72);
+    assert.equal(fiveH.resetIn, '4h 43m');
 });
 
 test('applyHistoryAndResetEvents records ResetEvent before wiping 24h history and caps at 200', () => {

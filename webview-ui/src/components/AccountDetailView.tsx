@@ -77,8 +77,23 @@ export function AccountDetailView({
   const soonestWeekly = weeklyModels
     .filter((m) => m.resetTimestamp > now)
     .sort((a, b) => a.resetTimestamp - b.resetTimestamp)[0];
+
+  const quotaGroups = current.quotaGroups || [];
+  const weeklyBuckets = quotaGroups.flatMap((g) => g.buckets.filter((b) => b.window === 'weekly'));
+  const lowestWeeklyBucket = [...weeklyBuckets].sort((a, b) => a.percentage - b.percentage)[0];
+  const fiveHBuckets = quotaGroups.flatMap((g) => g.buckets.filter((b) => b.window === '5h'));
+  const lowestFiveHBucket = [...fiveHBuckets].sort((a, b) => a.percentage - b.percentage)[0];
+
   const weeklyLowestPct =
-    weeklyModels.length > 0 ? Math.min(...weeklyModels.map((m) => m.percentage)) : null;
+    lowestWeeklyBucket !== undefined
+      ? lowestWeeklyBucket.percentage
+      : weeklyModels.length > 0
+        ? Math.min(...weeklyModels.map((m) => m.percentage))
+        : null;
+  const effectiveWeeklyResetTs =
+    lowestWeeklyBucket?.resetTimestamp || soonestWeekly?.resetTimestamp || 0;
+  const effective5hResetTs =
+    soonest5h?.resetTimestamp || lowestFiveHBucket?.resetTimestamp || 0;
 
   const bottleneckModel = [...current.models].sort((a, b) => a.percentage - b.percentage)[0];
   const readyModelsCount = current.models.filter((m) => m.percentage >= 50).length;
@@ -142,11 +157,15 @@ export function AccountDetailView({
         <div className="flex flex-col gap-1 rounded-2xl border border-separator-border bg-background-secondary-default p-4">
           <span className="text-caption-1-medium text-text-tertiary">5h rolling reset</span>
           <span className="text-headline-medium text-text-primary tabular-nums">
-            {soonest5h ? formatCountdown(soonest5h.resetTimestamp - now) : 'Ready / Clear'}
+            {lowestFiveHBucket
+              ? `${lowestFiveHBucket.percentage}% left · ${effective5hResetTs > now ? formatCountdown(effective5hResetTs - now) : 'Ready'}`
+              : soonest5h
+                ? formatCountdown(soonest5h.resetTimestamp - now)
+                : 'Ready / Clear'}
           </span>
           <span className="text-caption-1-medium text-text-secondary tabular-nums">
-            {soonest5h
-              ? `Next at ${formatResetClockTime(soonest5h.resetTimestamp, now)} · ${soonest5h.name}`
+            {effective5hResetTs > now
+              ? `Next at ${formatResetClockTime(effective5hResetTs, now)} · ${soonest5h?.name || '5h pool'}`
               : `${fiveHModels.length} models in 5h tier`}
           </span>
         </div>
@@ -155,13 +174,13 @@ export function AccountDetailView({
           <span className="text-caption-1-medium text-text-tertiary">Weekly limit &amp; reset</span>
           <span className="text-headline-medium text-text-primary tabular-nums">
             {weeklyLowestPct !== null
-              ? `${weeklyLowestPct}% left · ${soonestWeekly ? formatCountdown(soonestWeekly.resetTimestamp - now) : 'Ready'}`
+              ? `${weeklyLowestPct}% left · ${effectiveWeeklyResetTs > now ? formatCountdown(effectiveWeeklyResetTs - now) : 'Ready'}`
               : 'Clear (5h tier)'}
           </span>
           <span className="text-caption-1-medium text-text-secondary tabular-nums">
-            {soonestWeekly
-              ? `Refreshes ${formatResetClockTime(soonestWeekly.resetTimestamp, now)} · ${weeklyModels.length} weekly-capped`
-              : 'All models in 5h rolling window (no weekly lock)'}
+            {effectiveWeeklyResetTs > now
+              ? `Refreshes ${formatResetClockTime(effectiveWeeklyResetTs, now)}${weeklyBuckets.length > 0 ? ` · ${weeklyBuckets.length} pool(s)` : ` · ${weeklyModels.length} capped`}`
+              : 'No active weekly limit data'}
           </span>
         </div>
 
@@ -195,6 +214,80 @@ export function AccountDetailView({
           </span>
         </div>
       </div>
+
+      {/* Weekly & 5h Quota Pools (from Antigravity RetrieveUserQuotaSummary) */}
+      {quotaGroups.length > 0 && (
+        <section
+          aria-label="Weekly and 5-hour quota pools"
+          className="flex flex-col gap-3 rounded-2xl border border-separator-border bg-background-primary-default p-4 shadow-card"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-headline-medium text-text-primary">Pool usage limits (Weekly &amp; 5h)</h3>
+              {current.quotaSummaryDescription && (
+                <p className="mt-0.5 text-caption-1-medium text-text-secondary">
+                  {current.quotaSummaryDescription}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            {quotaGroups.map((group) => (
+              <div
+                key={group.displayName}
+                className="flex flex-col gap-3 rounded-xl border border-separator-border bg-background-secondary-default p-4"
+              >
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-body-medium text-text-primary">{group.displayName}</span>
+                  {group.description && (
+                    <span className="text-caption-1-medium text-text-tertiary">{group.description}</span>
+                  )}
+                </div>
+
+                <div className="flex flex-col gap-3">
+                  {group.buckets.map((bucket) => {
+                    const msLeft = bucket.resetTimestamp - now;
+                    const ready = bucket.resetTimestamp <= 0 || msLeft <= 0;
+                    const countdown = ready ? 'Available' : formatCountdown(msLeft);
+                    const clock = formatResetClockTime(bucket.resetTimestamp, now);
+                    const isWeekly = bucket.window === 'weekly';
+
+                    return (
+                      <div key={bucket.bucketId} className="flex flex-col gap-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5">
+                            <Chip variant="caption" color={isWeekly ? 'purple' : 'blue'}>
+                              {isWeekly ? 'Weekly limit' : '5h limit'}
+                            </Chip>
+                            <span className="text-caption-1-medium text-text-secondary">{bucket.displayName}</span>
+                          </div>
+                          <Chip variant="bold" color={getChipColor(bucket.percentage)} className="tabular-nums">
+                            {bucket.percentage}% left
+                          </Chip>
+                        </div>
+
+                        <Meter
+                          aria-label={`${group.displayName} ${bucket.displayName}`}
+                          value={bucket.percentage}
+                          showValueLabel={false}
+                          tone={getMeterTone(bucket.percentage)}
+                          size="sm"
+                        />
+
+                        <div className="flex items-center justify-between text-caption-1-medium text-text-tertiary tabular-nums">
+                          <span>{ready ? 'Refresh ready' : `Resets in ${countdown}`}</span>
+                          {!ready && <span>at {clock}</span>}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Monthly credits */}
       {current.credits && (

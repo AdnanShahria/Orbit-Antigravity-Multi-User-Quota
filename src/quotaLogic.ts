@@ -3,6 +3,8 @@ import {
     CreditInfo,
     HistoryPoint,
     NativeModelQuota,
+    QuotaBucketSummary,
+    QuotaGroupSummary,
     RadarItem,
     ResetEvent,
     WindowTier,
@@ -259,6 +261,81 @@ export function parseUserStatusPayload(json: any, now: number = Date.now()): Acc
         models,
         credits,
     };
+}
+
+/**
+ * Parses Antigravity's `RetrieveUserQuotaSummary` response containing grouped
+ * Weekly & 5-hour quota buckets (e.g., `gemini-weekly`, `gemini-5h`).
+ */
+export function parseQuotaSummaryPayload(
+    json: any,
+    now: number = Date.now()
+): { groups: QuotaGroupSummary[]; description?: string } | null {
+    const root = json?.response && typeof json.response === 'object' ? json.response : json;
+    if (!root || !Array.isArray(root.groups)) {
+        return null;
+    }
+
+    const groups: QuotaGroupSummary[] = [];
+    for (const rawGroup of root.groups) {
+        if (!rawGroup || typeof rawGroup !== 'object') continue;
+        const displayName =
+            typeof rawGroup.displayName === 'string' && rawGroup.displayName.trim()
+                ? rawGroup.displayName.trim()
+                : 'Model Group';
+        const description =
+            typeof rawGroup.description === 'string' && rawGroup.description.trim()
+                ? rawGroup.description.trim()
+                : undefined;
+
+        const rawBuckets = Array.isArray(rawGroup.buckets) ? rawGroup.buckets : [];
+        const buckets: QuotaBucketSummary[] = [];
+        for (const b of rawBuckets) {
+            if (!b || typeof b !== 'object') continue;
+            const hasFrac = b.remainingFraction !== undefined && b.remainingFraction !== null;
+            const rawReset = typeof b.resetTime === 'string' ? b.resetTime : undefined;
+            if (!hasFrac && !rawReset) continue;
+
+            const frac = hasFrac ? Math.max(0, Math.min(1, Number(b.remainingFraction) || 0)) : 0;
+            const percentage = Math.max(0, Math.min(100, Math.round(frac * 100)));
+            const resetDate = rawReset ? new Date(rawReset) : null;
+            const resetTimestamp = resetDate && !Number.isNaN(resetDate.getTime()) ? resetDate.getTime() : 0;
+            const resetIn = !rawReset ? 'Available' : resetTimestamp === 0 ? 'unknown' : formatCountdown(resetTimestamp - now);
+
+            const winStr = `${String(b.window || '')} ${String(b.bucketId || '')} ${String(b.displayName || '')}`.toLowerCase();
+            let window: WindowTier;
+            if (/week|7d|168h/.test(winStr)) {
+                window = 'weekly';
+            } else if (/5h|5-hour|five hour/.test(winStr)) {
+                window = '5h';
+            } else {
+                window = classifyWindowTier(resetTimestamp, now, b);
+            }
+
+            buckets.push({
+                bucketId: typeof b.bucketId === 'string' ? b.bucketId : `${displayName}-${window}`,
+                displayName: typeof b.displayName === 'string' && b.displayName.trim() ? b.displayName.trim() : window,
+                description: typeof b.description === 'string' && b.description.trim() ? b.description.trim() : undefined,
+                window,
+                percentage,
+                remainingFraction: frac,
+                resetTimestamp,
+                resetIn,
+            });
+        }
+
+        if (buckets.length > 0) {
+            groups.push({ displayName, description, buckets });
+        }
+    }
+
+    if (groups.length === 0) {
+        return null;
+    }
+
+    const topDesc =
+        typeof root.description === 'string' && root.description.trim() ? root.description.trim() : undefined;
+    return { groups, description: topDesc };
 }
 
 /**
