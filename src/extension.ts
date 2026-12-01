@@ -36,7 +36,7 @@ export function activate(context: vscode.ExtensionContext) {
             DashboardPanel.createOrShow(context.extensionUri, quotaManager, context);
         }),
         vscode.commands.registerCommand('agq.refresh', () => {
-            quotaManager.forceScan();
+            void quotaManager.forceScan(true);
             vscode.window.showInformationMessage('Refreshing Native Quotas from IDE Language Server...');
         })
     );

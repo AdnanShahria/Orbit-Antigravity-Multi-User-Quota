@@ -87,12 +87,78 @@ export function applyDocumentTheme(themeConfig: ThemeConfig): void {
   }
 }
 
+function readSavedBrowserTheme(): DashboardTheme {
+  try {
+    const saved = window.localStorage.getItem(BROWSER_THEME_STORAGE_KEY) as DashboardTheme | null;
+    if (saved === 'classic' || saved === 'native' || saved === 'vibrant' || saved === 'custom') {
+      return saved;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return 'classic';
+}
+
+function createHostedInitialState(): WebviewStatePayload {
+  return {
+    quota: { accounts: {}, activeEmail: null, resetHistory: [] },
+    radar: [],
+    pinnedModels: [],
+    themeConfig: {
+      theme: readSavedBrowserTheme(),
+      customTheme: {
+        background: '#0f172a',
+        card: '#1e293b',
+        accent: '#38bdf8',
+        textPrimary: '#f8fafc',
+        textSecondary: '#94a3b8',
+      },
+    },
+    bots: {
+      enableRadarNotification: true,
+      telegram: {
+        enabled: false,
+        chatId: '',
+        hasBotToken: false,
+        notifyOnRadar60m: true,
+        notifyOnWarning: true,
+        notifyOnEmpty: true,
+        notifyOnRestored: true,
+      },
+      whatsapp: {
+        enabled: false,
+        mode: 'meta-cloud',
+        phoneNumberId: '',
+        recipientPhone: '',
+        bridgeUrl: '',
+        hasAccessToken: false,
+        hasBridgeApiKey: false,
+        notifyOnRadar60m: true,
+        notifyOnWarning: true,
+        notifyOnEmpty: true,
+        notifyOnRestored: true,
+      },
+      cloudflare: {
+        enabled: false,
+        syncUrl: '',
+        hasSyncSecret: false,
+      },
+    },
+    thresholds: { warning: 70, critical: 90, notificationWarning: 20 },
+    generatedAt: 0,
+    awaitingManualRefresh: true,
+  };
+}
+
 export function useExtensionBridge() {
   const [state, setState] = useState<WebviewStatePayload | null>(() => {
-    return typeof window !== 'undefined' && window.__AGQ_INITIAL_STATE__
-      ? window.__AGQ_INITIAL_STATE__
-      : null;
+    if (typeof window !== 'undefined' && window.__AGQ_INITIAL_STATE__) {
+      return window.__AGQ_INITIAL_STATE__;
+    }
+    return isHostedBrowser() ? createHostedInitialState() : null;
   });
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
   const [lastBotTest, setLastBotTest] = useState<{
     channel: 'telegram' | 'whatsapp' | 'cloudflare';
     ok: boolean;
@@ -108,33 +174,30 @@ export function useExtensionBridge() {
   }, [state?.themeConfig]);
 
   const fetchBrowserState = useCallback(async () => {
+    setIsRefreshing(true);
+    setRefreshError(null);
     try {
       const res = await fetch('/api/state', { credentials: 'same-origin', cache: 'no-store' });
-      if (!res.ok) return;
-      const data = (await res.json()) as WebviewStatePayload;
-      try {
-        const savedTheme = window.localStorage.getItem(BROWSER_THEME_STORAGE_KEY) as DashboardTheme | null;
-        if (
-          savedTheme &&
-          (savedTheme === 'classic' || savedTheme === 'native' || savedTheme === 'vibrant' || savedTheme === 'custom')
-        ) {
-          data.themeConfig = { ...data.themeConfig, theme: savedTheme };
-        }
-      } catch {
-        // ignore storage errors
+      if (!res.ok) {
+        setRefreshError(`Website API returned HTTP ${res.status}.`);
+        return;
       }
+      const data = (await res.json()) as WebviewStatePayload;
+      data.themeConfig = {
+        ...data.themeConfig,
+        theme: readSavedBrowserTheme(),
+      };
+      data.awaitingManualRefresh = false;
       setState(data);
     } catch {
-      // keep existing state on transient network error
+      setRefreshError('Failed to reach /api/state. Please try Refresh again.');
+    } finally {
+      setIsRefreshing(false);
     }
   }, []);
 
   useEffect(() => {
     if (isHostedBrowser()) {
-      void fetchBrowserState();
-      const pollId = window.setInterval(() => {
-        void fetchBrowserState();
-      }, 15000);
       const onManualRefresh = () => {
         void fetchBrowserState();
       };
@@ -152,7 +215,6 @@ export function useExtensionBridge() {
       window.addEventListener(BROWSER_REFRESH_EVENT, onManualRefresh);
       window.addEventListener('agq:browserTheme', onThemeChange);
       return () => {
-        window.clearInterval(pollId);
         window.removeEventListener(BROWSER_REFRESH_EVENT, onManualRefresh);
         window.removeEventListener('agq:browserTheme', onThemeChange);
       };
@@ -175,7 +237,7 @@ export function useExtensionBridge() {
     return () => window.removeEventListener('message', onMessage);
   }, [fetchBrowserState]);
 
-  return { state, lastBotTest, lastBotSave };
+  return { state, lastBotTest, lastBotSave, isRefreshing, refreshError };
 }
 
 export function useNowTick(intervalMs = 1000): number {

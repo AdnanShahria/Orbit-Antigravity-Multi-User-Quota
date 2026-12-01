@@ -142,8 +142,11 @@ export class QuotaManager {
         await this.saveData();
     }
 
-    public forceScan() {
-        void this.fetchLocalApis();
+    public async forceScan(syncWebsite = false): Promise<void> {
+        await this.fetchLocalApis();
+        if (syncWebsite) {
+            await this.syncToCloudflare(false);
+        }
     }
 
     private loadData() {
@@ -183,7 +186,6 @@ export class QuotaManager {
         this.onChange.fire(this.data);
         this.evaluateNotifications();
         this.scheduleNextResetFetch(); // re-arm timer after every save
-        void this.syncToCloudflare(false);
     }
 
     public async syncToCloudflare(force = false): Promise<{ ok: boolean; message: string }> {

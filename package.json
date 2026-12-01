@@ -231,7 +231,7 @@
           "type": "boolean",
           "scope": "application",
           "default": false,
-          "description": "Enable pushing sanitized quota snapshots to your Cloudflare Pages /api/sync endpoint"
+          "description": "Enable manual Cloudflare Pages /api/sync push when clicking Refresh or Test Sync (no automatic background website requests)"
         },
         "agq.cloudflare.syncUrl": {
           "type": "string",

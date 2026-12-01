@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { RiArrowRightLine } from '@remixicon/react';
+import { RiArrowRightLine, RiRefreshLine } from '@remixicon/react';
 import { Chip } from '@/components/base/badges/chip';
 import { StatusDot } from '@/components/base/badges/status-dot';
 import { Button } from '@/components/base/buttons/button';
@@ -29,6 +29,9 @@ interface OverviewBoardProps {
   activeEmail: string | null;
   now: number;
   warningThreshold: number;
+  hostedBrowser?: boolean;
+  isRefreshing?: boolean;
+  onRefresh?: () => void;
   onSelectAccount: (email: string) => void;
 }
 
@@ -93,6 +96,9 @@ export function OverviewBoard({
   activeEmail,
   now,
   warningThreshold,
+  hostedBrowser = false,
+  isRefreshing = false,
+  onRefresh,
   onSelectAccount,
 }: OverviewBoardProps) {
   const [query, setQuery] = useState('');
@@ -199,13 +205,28 @@ export function OverviewBoard({
       </div>
 
       {rows.length === 0 ? (
-        <div className="flex flex-col items-center justify-center rounded-xl border border-separator-border bg-background-secondary-default py-10 text-center">
-          <p className="text-body-medium text-text-primary">No matching accounts</p>
-          <p className="mt-1 text-caption-1-medium text-text-secondary">
-            {accounts.length === 0
-              ? 'Open an Antigravity session so the local Language Server can report your first account.'
-              : 'Try clearing the search query or status filter.'}
-          </p>
+        <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-separator-border bg-background-secondary-default py-10 text-center">
+          <div>
+            <p className="text-body-medium text-text-primary">No matching accounts</p>
+            <p className="mt-1 text-caption-1-medium text-text-secondary">
+              {accounts.length === 0
+                ? hostedBrowser
+                  ? 'No data loaded yet. Click Refresh to fetch the latest snapshot from Cloudflare Pages.'
+                  : 'Open an Antigravity session so the local Language Server can report your first account.'
+                : 'Try clearing the search query or status filter.'}
+            </p>
+          </div>
+          {hostedBrowser && accounts.length === 0 && onRefresh && (
+            <Button
+              variant="secondary"
+              size="small"
+              leadingIcon={RiRefreshLine}
+              disabled={isRefreshing}
+              onClick={onRefresh}
+            >
+              {isRefreshing ? 'Refreshing…' : 'Refresh telemetry'}
+            </Button>
+          )}
         </div>
       ) : (
         <Table aria-label="Antigravity accounts matrix" size="sm">

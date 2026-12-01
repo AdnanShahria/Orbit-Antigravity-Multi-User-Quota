@@ -67,7 +67,7 @@ export class DashboardPanel {
                         break;
 
                     case 'forceRefresh':
-                        this.quotaManager.forceScan();
+                        await this.quotaManager.forceScan(true);
                         break;
 
                     case 'openSettings':

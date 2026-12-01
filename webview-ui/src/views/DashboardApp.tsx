@@ -29,7 +29,7 @@ import type { CustomThemeColors, DashboardTheme } from '../types';
 type DashboardTab = 'overview' | 'radar' | 'detail' | 'history';
 
 export function DashboardApp() {
-  const { state, lastBotTest, lastBotSave } = useExtensionBridge();
+  const { state, lastBotTest, lastBotSave, isRefreshing, refreshError } = useExtensionBridge();
   const now = useNowTick(1000);
 
   const [activeTab, setActiveTab] = useState<DashboardTab>('overview');
@@ -164,9 +164,10 @@ export function DashboardApp() {
               variant="secondary"
               size="small"
               leadingIcon={RiRefreshLine}
+              disabled={isRefreshing}
               onClick={() => postToExtension({ command: 'forceRefresh' })}
             >
-              Refresh
+              {isRefreshing ? 'Refreshing…' : 'Refresh'}
             </Button>
 
             {!hostedBrowser && (
@@ -220,11 +221,24 @@ export function DashboardApp() {
           </div>
         </header>
 
-        {hostedBrowser && (state.hostingError || state.awaitingFirstSync) && (
-          <div className="rounded-2xl border border-separator-border bg-background-secondary-default px-4 py-3 text-body-regular text-text-secondary">
-            {state.hostingError
-              ? state.hostingError
-              : 'Waiting for the first snapshot push from your local Antigravity extension (POST /api/sync).'}
+        {hostedBrowser && (state.hostingError || refreshError || state.awaitingManualRefresh || state.awaitingFirstSync) && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-separator-border bg-background-secondary-default px-4 py-3 text-body-regular text-text-secondary">
+            <span>
+              {state.hostingError ||
+                refreshError ||
+                (state.awaitingManualRefresh
+                  ? 'Manual refresh mode active: no API connection is sent until you click Refresh.'
+                  : 'Waiting for the first snapshot push from your local Antigravity extension (click Refresh inside your IDE).')}
+            </span>
+            <Button
+              variant="primary"
+              size="small"
+              leadingIcon={RiRefreshLine}
+              disabled={isRefreshing}
+              onClick={() => postToExtension({ command: 'forceRefresh' })}
+            >
+              {isRefreshing ? 'Refreshing…' : 'Refresh'}
+            </Button>
           </div>
         )}
 
@@ -290,6 +304,9 @@ export function DashboardApp() {
               activeEmail={state.quota.activeEmail}
               now={now}
               warningThreshold={state.thresholds.notificationWarning}
+              hostedBrowser={hostedBrowser}
+              isRefreshing={isRefreshing}
+              onRefresh={() => postToExtension({ command: 'forceRefresh' })}
               onSelectAccount={handleInspectAccount}
             />
           </TabPanel>

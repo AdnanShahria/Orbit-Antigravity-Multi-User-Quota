@@ -149,6 +149,7 @@ export interface WebviewStatePayload {
     generatedAt: number;
     syncedAt?: number;
     awaitingFirstSync?: boolean;
+    awaitingManualRefresh?: boolean;
     hostingError?: string;
 }
 

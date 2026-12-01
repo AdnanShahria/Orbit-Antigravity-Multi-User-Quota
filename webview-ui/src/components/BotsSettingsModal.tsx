@@ -388,7 +388,7 @@ export function BotsSettingsModal({
                   label="Pages Sync URL"
                   type="url"
                   placeholder="https://your-site.pages.dev/api/sync"
-                  hint="Pushes sanitized quota snapshots (no Google/bot secrets)"
+                  hint="Pushes sanitized snapshots only when clicking Refresh or Test Sync (no automatic background website calls)"
                   value={cfSyncUrl}
                   onChange={setCfSyncUrl}
                 />

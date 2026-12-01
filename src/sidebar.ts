@@ -64,7 +64,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
                     await vscode.commands.executeCommand('agq.openDashboard');
                     break;
                 case 'forceRefresh':
-                    this.quotaManager.forceScan();
+                    await this.quotaManager.forceScan(true);
                     vscode.window.showInformationMessage('Syncing quota from language server...');
                     break;
                 case 'openSettings':
