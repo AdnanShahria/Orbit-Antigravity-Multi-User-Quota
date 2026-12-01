@@ -22,6 +22,8 @@ interface AccountDetailViewProps {
   selectedEmail: string | null;
   activeEmail: string | null;
   pinnedModels: string[];
+  syncedAt?: number;
+  cloudflareEnabled?: boolean;
   now: number;
   onSelectEmail: (email: string) => void;
   onTogglePin: (modelKey: string) => void;
@@ -37,6 +39,8 @@ export function AccountDetailView({
   selectedEmail,
   activeEmail,
   pinnedModels,
+  syncedAt,
+  cloudflareEnabled = false,
   now,
   onSelectEmail,
   onTogglePin,
@@ -73,6 +77,8 @@ export function AccountDetailView({
   const soonestWeekly = weeklyModels
     .filter((m) => m.resetTimestamp > now)
     .sort((a, b) => a.resetTimestamp - b.resetTimestamp)[0];
+  const weeklyLowestPct =
+    weeklyModels.length > 0 ? Math.min(...weeklyModels.map((m) => m.percentage)) : null;
 
   const bottleneckModel = [...current.models].sort((a, b) => a.percentage - b.percentage)[0];
   const readyModelsCount = current.models.filter((m) => m.percentage >= 50).length;
@@ -146,14 +152,16 @@ export function AccountDetailView({
         </div>
 
         <div className="flex flex-col gap-1 rounded-2xl border border-separator-border bg-background-secondary-default p-4">
-          <span className="text-caption-1-medium text-text-tertiary">Weekly reset</span>
+          <span className="text-caption-1-medium text-text-tertiary">Weekly limit &amp; reset</span>
           <span className="text-headline-medium text-text-primary tabular-nums">
-            {soonestWeekly ? formatCountdown(soonestWeekly.resetTimestamp - now) : 'Clear'}
+            {weeklyLowestPct !== null
+              ? `${weeklyLowestPct}% left · ${soonestWeekly ? formatCountdown(soonestWeekly.resetTimestamp - now) : 'Ready'}`
+              : 'Clear (5h tier)'}
           </span>
           <span className="text-caption-1-medium text-text-secondary tabular-nums">
             {soonestWeekly
-              ? `Unlocks ${formatResetClockTime(soonestWeekly.resetTimestamp, now)} · ${weeklyModels.length} capped`
-              : 'No active weekly cooldown'}
+              ? `Refreshes ${formatResetClockTime(soonestWeekly.resetTimestamp, now)} · ${weeklyModels.length} weekly-capped`
+              : 'All models in 5h rolling window (no weekly lock)'}
           </span>
         </div>
 
@@ -170,14 +178,20 @@ export function AccountDetailView({
         </div>
 
         <div className="flex flex-col gap-1 rounded-2xl border border-separator-border bg-background-secondary-default p-4">
-          <span className="text-caption-1-medium text-text-tertiary">Telemetry link</span>
-          <span className="text-headline-medium text-text-primary">
-            {hostedBrowser ? 'Manual Web Sync' : 'Local IPC (127.0.0.1)'}
+          <span className="text-caption-1-medium text-text-tertiary">Cloudflare sync</span>
+          <span className="text-headline-medium text-text-primary tabular-nums">
+            {syncedAt
+              ? `${formatRelativeAge(syncedAt, now)} (${formatResetClockTime(syncedAt, now)})`
+              : hostedBrowser
+                ? 'Not loaded yet'
+                : cloudflareEnabled
+                  ? 'Not pushed yet'
+                  : 'Sync disabled'}
           </span>
           <span className="text-caption-1-medium text-text-secondary">
             {hostedBrowser
-              ? 'Read-only KV snapshot · Never calls Google'
-              : 'Reads local Antigravity · Website syncs on Refresh'}
+              ? 'Manual web fetch (clicks Refresh only)'
+              : 'Manual push only (clicks Refresh or Test Sync)'}
           </span>
         </div>
       </div>

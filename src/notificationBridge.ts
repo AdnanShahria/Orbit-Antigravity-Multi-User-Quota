@@ -22,6 +22,8 @@ const SECRET_KEYS = {
     cloudflareSyncSecret: 'agq.secret.cloudflareSyncSecret',
 } as const;
 
+export const LAST_CF_SYNC_STATE_KEY = 'agq.lastCloudflareSyncAt';
+
 const REQUEST_TIMEOUT_MS = 5000;
 
 interface HttpPostResult {
@@ -268,6 +270,16 @@ export class NotificationDispatcher {
             );
 
             if (res.ok) {
+                let serverSyncedAt = Date.now();
+                try {
+                    const bodyJson = JSON.parse(res.body) as { syncedAt?: unknown };
+                    if (typeof bodyJson.syncedAt === 'number' && Number.isFinite(bodyJson.syncedAt)) {
+                        serverSyncedAt = bodyJson.syncedAt;
+                    }
+                } catch {
+                    // fallback to local timestamp
+                }
+                await this.context.globalState.update(LAST_CF_SYNC_STATE_KEY, serverSyncedAt);
                 return { ok: true, message: 'Snapshot synced to Cloudflare Pages.' };
             }
 

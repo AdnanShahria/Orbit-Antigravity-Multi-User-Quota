@@ -23,7 +23,14 @@ import { BotsSettingsModal } from '../components/BotsSettingsModal';
 import { OverviewBoard } from '../components/OverviewBoard';
 import { ResetHistoryView } from '../components/ResetHistoryView';
 import { ResetRadarPanel } from '../components/ResetRadarPanel';
-import { isHostedBrowser, postToExtension, useExtensionBridge, useNowTick } from '../lib/vscode';
+import {
+  formatRelativeAge,
+  formatResetClockTime,
+  isHostedBrowser,
+  postToExtension,
+  useExtensionBridge,
+  useNowTick,
+} from '../lib/vscode';
 import type { CustomThemeColors, DashboardTheme } from '../types';
 
 type DashboardTab = 'overview' | 'radar' | 'detail' | 'history';
@@ -151,6 +158,17 @@ export function DashboardApp() {
                   Active: {state.quota.activeEmail}
                 </Chip>
               )}
+              <Chip variant="caption" color={state.syncedAt ? 'cyan' : 'neutral'} className="tabular-nums">
+                {hostedBrowser
+                  ? state.syncedAt
+                    ? `CF snapshot: ${formatRelativeAge(state.syncedAt, now)} (${formatResetClockTime(state.syncedAt, now)})`
+                    : 'CF snapshot: Not loaded'
+                  : state.bots.cloudflare?.enabled
+                    ? state.syncedAt
+                      ? `CF sync: ${formatRelativeAge(state.syncedAt, now)} (Manual)`
+                      : 'CF sync: Manual (not pushed)'
+                    : 'CF sync: Off (Local only)'}
+              </Chip>
             </div>
             <p className="text-body-regular text-text-secondary">
               {hostedBrowser
@@ -325,6 +343,8 @@ export function DashboardApp() {
               selectedEmail={selectedEmail}
               activeEmail={state.quota.activeEmail}
               pinnedModels={state.pinnedModels || []}
+              syncedAt={state.syncedAt}
+              cloudflareEnabled={Boolean(state.bots.cloudflare?.enabled)}
               now={now}
               onSelectEmail={setSelectedEmail}
               onTogglePin={handleTogglePin}

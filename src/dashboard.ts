@@ -68,6 +68,7 @@ export class DashboardPanel {
 
                     case 'forceRefresh':
                         await this.quotaManager.forceScan(true);
+                        await this.postState();
                         break;
 
                     case 'openSettings':
@@ -126,6 +127,9 @@ export class DashboardPanel {
                                 type: 'botTestResult',
                                 payload: { channel: message.channel, ok: res.ok, message: res.message },
                             });
+                            if (message.channel === 'cloudflare') {
+                                await this.postState();
+                            }
                         }
                         break;
                 }

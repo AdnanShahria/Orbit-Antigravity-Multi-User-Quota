@@ -46,6 +46,7 @@ interface AccountSummaryRow {
   avgPct: number;
   soonest5hModel: NativeModelQuota | null;
   soonestWeeklyModel: NativeModelQuota | null;
+  weeklyLowestPct: number | null;
   soonestModel: NativeModelQuota | null;
   hasRadar60m: boolean;
   hasWeeklyCooldown: boolean;
@@ -60,6 +61,7 @@ function summarizeAccount(acc: AccountQuota, activeEmail: string | null, now: nu
   let soonest5hTs = Infinity;
   let soonestWeeklyModel: NativeModelQuota | null = null;
   let soonestWeeklyTs = Infinity;
+  let weeklyLowestPct: number | null = null;
   let soonestModel: NativeModelQuota | null = null;
   let soonestTs = Infinity;
   let hasRadar60m = false;
@@ -71,11 +73,14 @@ function summarizeAccount(acc: AccountQuota, activeEmail: string | null, now: nu
       lowestPct = m.percentage;
       lowestModel = m;
     }
-    if (m.windowTier === 'weekly' && m.resetTimestamp > now) {
-      hasWeeklyCooldown = true;
-      if (m.resetTimestamp < soonestWeeklyTs) {
-        soonestWeeklyTs = m.resetTimestamp;
-        soonestWeeklyModel = m;
+    if (m.windowTier === 'weekly') {
+      weeklyLowestPct = weeklyLowestPct === null ? m.percentage : Math.min(weeklyLowestPct, m.percentage);
+      if (m.resetTimestamp > now) {
+        hasWeeklyCooldown = true;
+        if (m.resetTimestamp < soonestWeeklyTs) {
+          soonestWeeklyTs = m.resetTimestamp;
+          soonestWeeklyModel = m;
+        }
       }
     }
     if (m.resetTimestamp > now) {
@@ -101,6 +106,7 @@ function summarizeAccount(acc: AccountQuota, activeEmail: string | null, now: nu
     avgPct: models.length > 0 ? Math.round(totalPct / models.length) : 0,
     soonest5hModel,
     soonestWeeklyModel,
+    weeklyLowestPct,
     soonestModel,
     hasRadar60m,
     hasWeeklyCooldown,
@@ -295,6 +301,7 @@ export function OverviewBoard({
                 avgPct,
                 soonest5hModel,
                 soonestWeeklyModel,
+                weeklyLowestPct,
                 hasRadar60m,
               } = row;
               const reset5hMs = soonest5hModel ? soonest5hModel.resetTimestamp - now : 0;
@@ -383,8 +390,10 @@ export function OverviewBoard({
 
                   <TableCell>
                     <div className="flex flex-col tabular-nums">
-                      <Chip variant="caption" color={soonestWeeklyModel ? 'purple' : 'soft'} className="w-fit">
-                        {weeklyCountdown}
+                      <Chip variant="caption" color={weeklyLowestPct !== null ? 'purple' : 'soft'} className="w-fit">
+                        {weeklyLowestPct !== null
+                          ? `${weeklyLowestPct}% left · ${weeklyCountdown}`
+                          : 'Clear'}
                       </Chip>
                       <span className="mt-0.5 text-caption-1-medium text-text-tertiary">{weeklyClock}</span>
                     </div>

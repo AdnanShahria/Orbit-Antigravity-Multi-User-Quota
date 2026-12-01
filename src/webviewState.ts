@@ -2,6 +2,7 @@ import * as crypto from 'crypto';
 import * as vscode from 'vscode';
 import { QuotaManager } from './quotaManager';
 import { CustomThemeColors, DashboardTheme, WebviewStatePayload } from './types';
+import { LAST_CF_SYNC_STATE_KEY } from './notificationBridge';
 
 export function getNonce(): string {
     return crypto.randomBytes(16).toString('base64');
@@ -33,6 +34,8 @@ export async function buildWebviewStatePayload(
     const pinnedModels = context.globalState.get<string[]>('agq.pinnedModels') || [];
     const bots = await quotaManager.getNotifier().getPublicSettings();
 
+    const syncedAt = context.globalState.get<number>(LAST_CF_SYNC_STATE_KEY);
+
     return {
         quota: quotaManager.getData(),
         radar: quotaManager.getRadarItems(),
@@ -45,6 +48,7 @@ export async function buildWebviewStatePayload(
             notificationWarning: config.get<number>('notificationWarningThreshold', 20),
         },
         generatedAt: Date.now(),
+        ...(typeof syncedAt === 'number' && syncedAt > 0 ? { syncedAt } : {}),
     };
 }
 
