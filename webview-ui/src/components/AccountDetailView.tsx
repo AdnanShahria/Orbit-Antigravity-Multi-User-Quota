@@ -64,6 +64,19 @@ export function AccountDetailView({
       ? Math.round(current.models.reduce((sum, m) => sum + m.percentage, 0) / current.models.length)
       : 0;
 
+  const fiveHModels = current.models.filter((m) => m.windowTier !== 'weekly');
+  const weeklyModels = current.models.filter((m) => m.windowTier === 'weekly');
+
+  const soonest5h = fiveHModels
+    .filter((m) => m.resetTimestamp > now)
+    .sort((a, b) => a.resetTimestamp - b.resetTimestamp)[0];
+  const soonestWeekly = weeklyModels
+    .filter((m) => m.resetTimestamp > now)
+    .sort((a, b) => a.resetTimestamp - b.resetTimestamp)[0];
+
+  const bottleneckModel = [...current.models].sort((a, b) => a.percentage - b.percentage)[0];
+  const readyModelsCount = current.models.filter((m) => m.percentage >= 50).length;
+
   return (
     <div className="flex flex-col gap-4">
       {/* Account switcher bar */}
@@ -93,7 +106,8 @@ export function AccountDetailView({
               </Chip>
             </div>
             <p className="mt-0.5 text-caption-1-medium text-text-secondary tabular-nums">
-              Average remaining {avgPct}% · Last synced {formatRelativeAge(current.lastUpdated, now)}
+              Average remaining {avgPct}% · {hostedBrowser ? 'Website snapshot' : 'Local IDE read'}{' '}
+              {formatRelativeAge(current.lastUpdated, now)}
             </p>
           </div>
         </div>
@@ -115,6 +129,57 @@ export function AccountDetailView({
             </SelectItem>
           ))}
         </Select>
+      </div>
+
+      {/* 5h vs Weekly + Bottleneck Telemetry Strip */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="flex flex-col gap-1 rounded-2xl border border-separator-border bg-background-secondary-default p-4">
+          <span className="text-caption-1-medium text-text-tertiary">5h rolling reset</span>
+          <span className="text-headline-medium text-text-primary tabular-nums">
+            {soonest5h ? formatCountdown(soonest5h.resetTimestamp - now) : 'Ready / Clear'}
+          </span>
+          <span className="text-caption-1-medium text-text-secondary tabular-nums">
+            {soonest5h
+              ? `Next at ${formatResetClockTime(soonest5h.resetTimestamp, now)} · ${soonest5h.name}`
+              : `${fiveHModels.length} models in 5h tier`}
+          </span>
+        </div>
+
+        <div className="flex flex-col gap-1 rounded-2xl border border-separator-border bg-background-secondary-default p-4">
+          <span className="text-caption-1-medium text-text-tertiary">Weekly reset</span>
+          <span className="text-headline-medium text-text-primary tabular-nums">
+            {soonestWeekly ? formatCountdown(soonestWeekly.resetTimestamp - now) : 'Clear'}
+          </span>
+          <span className="text-caption-1-medium text-text-secondary tabular-nums">
+            {soonestWeekly
+              ? `Unlocks ${formatResetClockTime(soonestWeekly.resetTimestamp, now)} · ${weeklyModels.length} capped`
+              : 'No active weekly cooldown'}
+          </span>
+        </div>
+
+        <div className="flex flex-col gap-1 rounded-2xl border border-separator-border bg-background-secondary-default p-4">
+          <span className="text-caption-1-medium text-text-tertiary">Bottleneck pool</span>
+          <span className="text-headline-medium text-text-primary tabular-nums">
+            {bottleneckModel ? `${bottleneckModel.percentage}% remaining` : '—'}
+          </span>
+          <span className="truncate text-caption-1-medium text-text-secondary" title={bottleneckModel?.name}>
+            {bottleneckModel
+              ? `${bottleneckModel.name} · ${readyModelsCount}/${current.models.length} ready`
+              : 'No model telemetry'}
+          </span>
+        </div>
+
+        <div className="flex flex-col gap-1 rounded-2xl border border-separator-border bg-background-secondary-default p-4">
+          <span className="text-caption-1-medium text-text-tertiary">Telemetry link</span>
+          <span className="text-headline-medium text-text-primary">
+            {hostedBrowser ? 'Manual Web Sync' : 'Local IPC (127.0.0.1)'}
+          </span>
+          <span className="text-caption-1-medium text-text-secondary">
+            {hostedBrowser
+              ? 'Read-only KV snapshot · Never calls Google'
+              : 'Reads local Antigravity · Website syncs on Refresh'}
+          </span>
+        </div>
       </div>
 
       {/* Monthly credits */}
@@ -204,10 +269,21 @@ export function AccountDetailView({
               <div className="flex items-center justify-between text-caption-1-medium text-text-secondary tabular-nums">
                 <span className="inline-flex items-center gap-1">
                   <RiTimeLine className="size-3.5 text-foreground-icon-secondary" aria-hidden />
-                  {isReady ? 'Available now' : `Resets in ${countdown}`}
+                  {isReady
+                    ? 'Available now'
+                    : `${model.windowTier === 'weekly' ? 'Weekly reset' : '5h reset'} in ${countdown}`}
                 </span>
                 {!isReady && <span className="text-text-tertiary">at {clock}</span>}
               </div>
+
+              {!isReady && model.windowTier !== 'weekly' && msRemaining <= 5 * 60 * 60 * 1000 && (
+                <div className="flex items-center justify-between text-caption-1-medium text-text-tertiary tabular-nums">
+                  <span>
+                    Elapsed {formatCountdown(5 * 60 * 60 * 1000 - msRemaining)} of 5h cycle
+                  </span>
+                  <span>{100 - model.percentage}% used</span>
+                </div>
+              )}
 
               <SparklineChart
                 modelName={model.name}

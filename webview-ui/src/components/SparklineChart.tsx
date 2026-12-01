@@ -51,35 +51,25 @@ export function SparklineChart({ modelName, history, percentage }: SparklineChar
   const strokeColor =
     percentage < 20 ? 'var(--color-rose-500)' : percentage < 50 ? 'var(--color-amber-500)' : 'var(--color-emerald-500)';
 
-  const first = history[0];
-  const last = history[history.length - 1];
-  const pctDiff = first.percentage - last.percentage;
-
-  let drainStatus: { label: string; color: 'rose' | 'lime' | 'neutral' } | null = null;
-  if (pctDiff > 0 && timeRange > 0) {
-    const msPerPct = timeRange / pctDiff;
-    const estMsRemaining = msPerPct * last.percentage;
-    drainStatus = { label: `Empty in ${fmtDuration(estMsRemaining)}`, color: 'rose' };
-  } else if (pctDiff === 0 && last.percentage < 100) {
-    drainStatus = { label: 'Stable usage', color: 'lime' };
-  }
+  const minPct = Math.min(...history.map((h) => h.percentage));
+  const peakPct = Math.max(...history.map((h) => h.percentage));
+  const cycleDrop = Math.max(0, peakPct - history[history.length - 1].percentage);
 
   const fmtTime = (ts: number) =>
     new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
 
   const hoursAgo = Math.round(timeRange / 3600000);
+  const windowLabel = timeRange >= 60 * 60 * 1000 ? `${Math.max(1, hoursAgo)}h` : fmtDuration(timeRange);
 
   return (
     <div className="flex w-full flex-col gap-1.5">
       <div className="flex items-center justify-between gap-2">
         <span className="text-caption-1-medium text-text-tertiary tabular-nums">
-          {hoursAgo > 0 ? `${hoursAgo}h trend` : 'Recent trend'} · {history.length} pts
+          {windowLabel} window · {history.length} pts
         </span>
-        {drainStatus && (
-          <Chip variant="caption" color={drainStatus.color}>
-            {drainStatus.label}
-          </Chip>
-        )}
+        <Chip variant="caption" color={cycleDrop >= 50 ? 'yellow' : 'neutral'} className="tabular-nums">
+          {cycleDrop > 0 ? `Peak ${peakPct}% · -${cycleDrop}%` : `Min ${minPct}% · Peak ${peakPct}%`}
+        </Chip>
       </div>
 
       <div className="w-full rounded-xl border border-separator-border bg-background-inner-default p-2">

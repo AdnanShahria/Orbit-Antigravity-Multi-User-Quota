@@ -52,7 +52,7 @@
         "agq.refreshInterval": {
           "type": "number",
           "default": 15,
-          "description": "Auto-refresh interval in seconds"
+          "description": "Local Antigravity daemon read interval in seconds (127.0.0.1 only; never sends requests to Google or website)"
         },
         "agq.warningThreshold": {
           "type": "number",

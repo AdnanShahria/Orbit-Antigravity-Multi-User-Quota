@@ -44,6 +44,8 @@ interface AccountSummaryRow {
   lowestModel: NativeModelQuota | null;
   lowestPct: number;
   avgPct: number;
+  soonest5hModel: NativeModelQuota | null;
+  soonestWeeklyModel: NativeModelQuota | null;
   soonestModel: NativeModelQuota | null;
   hasRadar60m: boolean;
   hasWeeklyCooldown: boolean;
@@ -54,6 +56,10 @@ function summarizeAccount(acc: AccountQuota, activeEmail: string | null, now: nu
   let lowestModel: NativeModelQuota | null = null;
   let lowestPct = 100;
   let totalPct = 0;
+  let soonest5hModel: NativeModelQuota | null = null;
+  let soonest5hTs = Infinity;
+  let soonestWeeklyModel: NativeModelQuota | null = null;
+  let soonestWeeklyTs = Infinity;
   let soonestModel: NativeModelQuota | null = null;
   let soonestTs = Infinity;
   let hasRadar60m = false;
@@ -67,8 +73,16 @@ function summarizeAccount(acc: AccountQuota, activeEmail: string | null, now: nu
     }
     if (m.windowTier === 'weekly' && m.resetTimestamp > now) {
       hasWeeklyCooldown = true;
+      if (m.resetTimestamp < soonestWeeklyTs) {
+        soonestWeeklyTs = m.resetTimestamp;
+        soonestWeeklyModel = m;
+      }
     }
     if (m.resetTimestamp > now) {
+      if (m.windowTier !== 'weekly' && m.resetTimestamp < soonest5hTs) {
+        soonest5hTs = m.resetTimestamp;
+        soonest5hModel = m;
+      }
       if (m.resetTimestamp - now <= 60 * 60 * 1000) {
         hasRadar60m = true;
       }
@@ -85,6 +99,8 @@ function summarizeAccount(acc: AccountQuota, activeEmail: string | null, now: nu
     lowestModel,
     lowestPct: models.length > 0 ? lowestPct : 0,
     avgPct: models.length > 0 ? Math.round(totalPct / models.length) : 0,
+    soonest5hModel,
+    soonestWeeklyModel,
     soonestModel,
     hasRadar60m,
     hasWeeklyCooldown,
@@ -147,11 +163,41 @@ export function OverviewBoard({
     return filtered;
   }, [accounts, activeEmail, now, query, filter, sortBy, warningThreshold]);
 
+  const bestBackup = useMemo(() => {
+    const candidates = accounts
+      .filter((acc) => acc.email !== activeEmail)
+      .map((acc) => summarizeAccount(acc, activeEmail, now))
+      .filter((row) => !row.hasWeeklyCooldown && row.lowestPct > 0);
+    candidates.sort((a, b) => b.lowestPct - a.lowestPct || b.avgPct - a.avgPct);
+    return candidates[0] ?? null;
+  }, [accounts, activeEmail, now]);
+
   return (
     <section
       aria-label="All accounts overview"
       className="flex flex-col gap-3 rounded-2xl border border-separator-border bg-background-primary-default p-4 shadow-card"
     >
+      {bestBackup && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-separator-border bg-background-secondary-default px-3.5 py-2.5">
+          <div className="flex flex-wrap items-center gap-2 text-caption-1-medium text-text-secondary">
+            <Chip variant="caption" color="lime">
+              Best backup ID
+            </Chip>
+            <span className="text-body-medium text-text-primary">{bestBackup.account.email}</span>
+            <span className="tabular-nums">
+              · {bestBackup.lowestPct}% min · Weekly Clear
+            </span>
+          </div>
+          <Button
+            variant="ghost"
+            size="xs"
+            trailingIcon={RiArrowRightLine}
+            onClick={() => onSelectAccount(bestBackup.account.email)}
+          >
+            Inspect
+          </Button>
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-col gap-0.5">
           <h2 className="text-headline-medium text-text-primary">
@@ -234,22 +280,40 @@ export function OverviewBoard({
             <TableColumn isRowHeader>Account</TableColumn>
             <TableColumn>Lowest quota</TableColumn>
             <TableColumn>Avg</TableColumn>
-            <TableColumn>Window</TableColumn>
-            <TableColumn>Next reset</TableColumn>
-            <TableColumn>Last synced</TableColumn>
+            <TableColumn>5h reset</TableColumn>
+            <TableColumn>Weekly reset</TableColumn>
+            <TableColumn>{hostedBrowser ? 'Snapshot age' : 'Local IDE read'}</TableColumn>
             <TableColumn>Details</TableColumn>
           </TableHeader>
           <TableBody>
             {rows.map((row) => {
-              const { account, isActive, lowestModel, lowestPct, avgPct, soonestModel, hasRadar60m, hasWeeklyCooldown } =
-                row;
-              const resetMs = soonestModel ? soonestModel.resetTimestamp - now : 0;
-              const resetCountdown = soonestModel
-                ? resetMs <= 0
+              const {
+                account,
+                isActive,
+                lowestModel,
+                lowestPct,
+                avgPct,
+                soonest5hModel,
+                soonestWeeklyModel,
+                hasRadar60m,
+              } = row;
+              const reset5hMs = soonest5hModel ? soonest5hModel.resetTimestamp - now : 0;
+              const reset5hCountdown = soonest5hModel
+                ? reset5hMs <= 0
                   ? 'Available'
-                  : formatCountdown(resetMs)
-                : 'Available';
-              const resetClock = soonestModel ? formatResetClockTime(soonestModel.resetTimestamp, now) : '—';
+                  : formatCountdown(reset5hMs)
+                : 'Ready';
+              const reset5hClock = soonest5hModel ? formatResetClockTime(soonest5hModel.resetTimestamp, now) : '—';
+
+              const weeklyMs = soonestWeeklyModel ? soonestWeeklyModel.resetTimestamp - now : 0;
+              const weeklyCountdown = soonestWeeklyModel
+                ? weeklyMs <= 0
+                  ? 'Clear'
+                  : formatCountdown(weeklyMs)
+                : 'Clear';
+              const weeklyClock = soonestWeeklyModel
+                ? formatResetClockTime(soonestWeeklyModel.resetTimestamp, now)
+                : 'No lock';
               const isStale = now - account.lastUpdated > 10 * 60 * 1000;
 
               return (
@@ -302,24 +366,27 @@ export function OverviewBoard({
                   </TableCell>
 
                   <TableCell>
-                    <div className="flex flex-wrap items-center gap-1">
-                      <Chip variant="caption" color={hasWeeklyCooldown ? 'purple' : 'soft'}>
-                        {hasWeeklyCooldown ? 'Weekly limit' : '5h rolling'}
-                      </Chip>
-                      {hasRadar60m && (
-                        <Chip variant="caption" color="cyan">
-                          &lt;=60m
-                        </Chip>
-                      )}
+                    <div className="flex flex-col tabular-nums">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-body-medium text-text-primary">{reset5hCountdown}</span>
+                        {hasRadar60m && (
+                          <Chip variant="caption" color="cyan">
+                            &lt;=60m
+                          </Chip>
+                        )}
+                      </div>
+                      <span className="text-caption-1-medium text-text-tertiary">
+                        {soonest5hModel ? `at ${reset5hClock}` : '5h ready'}
+                      </span>
                     </div>
                   </TableCell>
 
                   <TableCell>
                     <div className="flex flex-col tabular-nums">
-                      <span className="text-body-medium text-text-primary">{resetCountdown}</span>
-                      <span className="text-caption-1-medium text-text-tertiary">
-                        {soonestModel ? `at ${resetClock}` : 'All ready'}
-                      </span>
+                      <Chip variant="caption" color={soonestWeeklyModel ? 'purple' : 'soft'} className="w-fit">
+                        {weeklyCountdown}
+                      </Chip>
+                      <span className="mt-0.5 text-caption-1-medium text-text-tertiary">{weeklyClock}</span>
                     </div>
                   </TableCell>
 
